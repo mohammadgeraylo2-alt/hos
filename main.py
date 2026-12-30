@@ -12,8 +12,9 @@ CONNECT_TEXT = os.getenv("CONNECT_TEXT", "/connect")
 
 BASE = f"https://console.altare.gg/api/tenants/{TEAM}/servers/{APP}"
 RUBIKA = f"https://botapi.rubika.ir/v3/{BOT}/"
-STATES = {"offline", "starting", "running", "stopping"}
+PING_URL = os.getenv("PING_URL", "http://nl-ams03.altare.global:29032")
 offset = None
+fails = 0
 
 
 def call(url, body=None, auth=True):
@@ -26,49 +27,16 @@ def call(url, body=None, auth=True):
         return r.read().decode()
 
 
-def find_state(obj):
-    if isinstance(obj, dict):
-        for k in ("current_state", "currentState", "state", "status", "power"):
-            v = obj.get(k)
-            if isinstance(v, str) and v.lower() in STATES:
-                return v.lower()
-        obj = list(obj.values())
-    if isinstance(obj, list):
-        for v in obj:
-            s = find_state(v)
-            if s:
-                return s
-    return None
-
-
-def probe():
-    for p in ("", "/status", "/power", "/utilization", "/stats", "/resources", "/details"):
-        try:
-            raw = call(BASE + p)
-            low = raw.lower()
-            hits = [raw[max(0, i - 60):i + 80]
-                    for w in ("running", "offline", "starting", "stopping")
-                    for i in [low.find(w)] if i >= 0]
-            print("PROBE", repr(p), 200, len(raw), hits or raw[:200], flush=True)
-        except urllib.error.HTTPError as e:
-            print("PROBE", repr(p), e.code, flush=True)
-        except Exception as e:
-            print("PROBE", repr(p), type(e).__name__, flush=True)
-
-
 def get_state():
-    for path in ("/resources", "/details"):
-        try:
-            raw = call(BASE + path)
-            state = find_state(json.loads(raw))
-            if state:
-                return state
-            print("unknown", path, raw[:500], flush=True)
-        except urllib.error.HTTPError as e:
-            print("error", path, e.code, flush=True)
-        except Exception as e:
-            print("error", path, repr(e), flush=True)
-    return None
+    global fails
+    try:
+        call(PING_URL, auth=False)
+        fails = 0
+        return "running"
+    except Exception as e:
+        fails += 1
+        print("ping fail", fails, type(e).__name__, flush=True)
+        return "offline" if fails >= 3 else None
 
 
 def find_chat_id():
@@ -110,7 +78,6 @@ def notify(text, pin=False):
         print("notify error", type(e).__name__, flush=True)
 
 
-probe()
 was_down = False
 
 while True:
