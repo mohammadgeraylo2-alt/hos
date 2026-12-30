@@ -15,6 +15,7 @@ RUBIKA = f"https://botapi.rubika.ir/v3/{BOT}/"
 STATES = {"offline", "starting", "running", "stopping"}
 offset = None
 
+
 def call(url, body=None, auth=True):
     headers = {"Content-Type": "application/json", "User-Agent": "serial-watcher/1.0"}
     if auth:
@@ -23,6 +24,7 @@ def call(url, body=None, auth=True):
     req = urllib.request.Request(url, data=data, headers=headers)
     with urllib.request.urlopen(req, timeout=30) as r:
         return r.read().decode()
+
 
 def find_state(obj):
     if isinstance(obj, dict):
@@ -38,6 +40,22 @@ def find_state(obj):
                 return s
     return None
 
+
+def probe():
+    for p in ("", "/status", "/power", "/utilization", "/stats", "/resources", "/details"):
+        try:
+            raw = call(BASE + p)
+            low = raw.lower()
+            hits = [raw[max(0, i - 60):i + 80]
+                    for w in ("running", "offline", "starting", "stopping")
+                    for i in [low.find(w)] if i >= 0]
+            print("PROBE", repr(p), 200, len(raw), hits or raw[:200], flush=True)
+        except urllib.error.HTTPError as e:
+            print("PROBE", repr(p), e.code, flush=True)
+        except Exception as e:
+            print("PROBE", repr(p), type(e).__name__, flush=True)
+
+
 def get_state():
     for path in ("/resources", "/details"):
         try:
@@ -51,6 +69,7 @@ def get_state():
         except Exception as e:
             print("error", path, repr(e), flush=True)
     return None
+
 
 def find_chat_id():
     global CHAT, offset
@@ -73,6 +92,7 @@ def find_chat_id():
     except Exception as e:
         print("getUpdates error", type(e).__name__, flush=True)
 
+
 def notify(text, pin=False):
     if not CHAT:
         print("notify skipped: no chat_id", flush=True)
@@ -89,6 +109,8 @@ def notify(text, pin=False):
     except Exception as e:
         print("notify error", type(e).__name__, flush=True)
 
+
+probe()
 was_down = False
 
 while True:
@@ -104,6 +126,8 @@ while True:
             was_down = True
         try:
             print("start", call(BASE + "/power", {"signal": "start"})[:200], flush=True)
+        except urllib.error.HTTPError as e:
+            print("start error", e.code, e.read()[:500], flush=True)
         except Exception as e:
             print("start error", repr(e), flush=True)
     elif state == "running" and was_down:
